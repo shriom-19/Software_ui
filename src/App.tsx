@@ -22,6 +22,7 @@ import { AllUsersView } from './views/users/AllUsersView';
 import { AddUserView } from './views/users/AddUserView';
 import { MembersKaryakartasView } from './views/users/MembersKaryakartasView';
 import { UpdateRequestsView } from './views/users/UpdateRequestsView';
+import { KaryakartaNotificationsView } from './views/users/KaryakartaNotificationsView';
 import { BloInformationView } from './views/blo/BloInformationView';
 import { UserActivitiesView } from './views/audit/UserActivitiesView';
 import { CampaignControlView } from './views/campaigns/CampaignControlView';
@@ -195,6 +196,8 @@ const MainApp: React.FC = () => {
             {activeView === 'users-members' && <MembersKaryakartasView />}
 
             {activeView === 'users-requests' && <UpdateRequestsView />}
+
+            {activeView === 'users-notifications' && <KaryakartaNotificationsView />}
 
             {activeView === 'blo' && <BloInformationView />}
 

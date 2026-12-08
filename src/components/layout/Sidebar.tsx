@@ -328,6 +328,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </span>
                     )}
                   </button>
+                  <button
+                    onClick={() => setActiveView('users-notifications')}
+                    className={`w-full text-left py-1.5 px-2 rounded-lg text-xs btn-tactile ${
+                      activeView === 'users-notifications' ? 'text-white font-bold bg-slate-800' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Karyakarta Notifications
+                  </button>
                 </div>
               )}
             </div>
