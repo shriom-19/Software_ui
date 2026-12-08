@@ -1,527 +1,1011 @@
 import React, { useState } from 'react';
 import {
-  Settings,
   User,
-  Building,
-  Vote,
-  MapPin,
-  Palette,
-  Globe,
   Bell,
-  Megaphone,
-  Sparkles,
   Printer,
   Smartphone,
+  Search,
   Save,
   RotateCcw,
   CheckCircle2,
-  QrCode
+  Lock,
+  Upload,
+  ShieldCheck,
+  Globe,
+  KeyRound,
+  ChevronDown,
+  ChevronUp,
+  X
 } from 'lucide-react';
-import { CURRENT_ELECTION_CONTEXT } from '../../data/mockData';
+import { MOCK_AUDIT_LOGS } from '../../data/mockData';
+import { AuditLog } from '../../types';
 import { useToast } from '../../components/common/Toast';
+import {
+  SettingsTabId,
+  ProfileSettingsState,
+  INITIAL_PROFILE_SETTINGS
+} from './profileSettingsTypes';
+import { VoterSlipCampaignsTab } from './VoterSlipCampaignsTab';
+import { KaryakartaMobileAppTab } from './KaryakartaMobileAppTab';
+
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  onChange: (val: boolean) => void;
+  disabled?: boolean;
+}> = ({ checked, onChange, disabled }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    onClick={() => !disabled && onChange(!checked)}
+    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+      checked ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+    } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+  >
+    <span
+      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition ${
+        checked ? 'translate-x-5' : 'translate-x-0'
+      }`}
+    />
+  </button>
+);
 
 export const ProfilePartySettingsView: React.FC = () => {
   const { showToast } = useToast();
-  const [activeSection, setActiveSection] = useState<
-    | 'profile'
-    | 'party'
-    | 'candidate'
-    | 'constituency'
-    | 'branding'
-    | 'language'
-    | 'notifications'
-    | 'campaign'
-    | 'ai'
-    | 'voterSlip'
-    | 'karyakartaApp'
-  >('profile');
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('general');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [settings, setSettings] = useState<ProfileSettingsState>(INITIAL_PROFILE_SETTINGS);
+  const [savedSnapshot, setSavedSnapshot] = useState<ProfileSettingsState>(INITIAL_PROFILE_SETTINGS);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
 
-  // Form State
-  const [profileData, setProfileData] = useState({
-    adminName: 'Adv. Vikram Patil',
-    adminEmail: 'vikram.patil@indata-election.in',
-    adminPhone: '+91 98220 99000',
-    role: 'Candidate Admin',
+  // Change Password Modal State
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
-    partyName: 'Rashtriya Vikas Morcha',
-    partyShortCode: 'RVM',
-    electionSymbol: 'Sun & Wheel',
-    headquarters: 'Shivaji Nagar, Pune 411005',
-
-    candidateFormalName: 'Adv. Vikram Shankarrao Patil',
-    qualification: 'B.Com, LL.B (Pune University)',
-    criminalCasesDeclared: 'None (Nil Form 26 Affidavit)',
-
-    constituency: '34 - Pune Parliamentary Constituency',
-    state: 'Maharashtra',
-    boothCount: 2045,
-
-    portalBrandColor: '#254deb',
-    themeMode: 'Light Modern',
-
-    selectedLanguage: 'English',
-
-    enableWhatsAppAlerts: true,
-    enableTurnoutCriticalAlerts: true,
-
-    defaultSmsSenderId: 'INDATA',
-    defaultVoiceLanguage: 'Marathi',
-
-    aiModelCreativity: 'Balanced (Recommended)',
-    autoDetectSwingBooths: true,
-
-    slipHeaderLine1: 'LOK SABHA GENERAL ELECTIONS 2024',
-    slipCandidateName: 'Adv. Vikram Patil',
-    slipShowQrCode: true,
-
-    karyakartaGpsInterval: '30 seconds',
-    requirePhotoAtVoterHouse: true
-  });
-
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-
-  const handleFieldChange = (key: string, value: any) => {
-    setProfileData((prev) => ({ ...prev, [key]: value }));
+  const handleFieldChange = <K extends keyof ProfileSettingsState>(
+    key: K,
+    value: ProfileSettingsState[K]
+  ) => {
+    setSettings((prev) => ({ ...prev, [key]: value }));
     setHasUnsavedChanges(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    setHasUnsavedChanges(false);
-    showToast('Portal configuration and campaign settings saved successfully.', 'success');
+  const appendAuditEntry = (action: 'UPDATE_PROFILE_SETTINGS' | 'TRIGGER_KARYAKARTA_APK_BUILD', details: string) => {
+    const now = new Date();
+    const timestamp = `${now.toISOString().split('T')[0]} ${now.toTimeString().slice(0, 8)}`;
+    const entry: AuditLog = {
+      id: `aud-${Date.now().toString().slice(-4)}`,
+      timestamp,
+      actor: `${settings.candidateNameEn} (Candidate)`,
+      role: 'CANDIDATE_ADMIN',
+      module: 'Profile & Party Settings',
+      action,
+      relatedRecord: `Config v${settings.configVersion + 1} (${settings.constituencyArea})`,
+      ipAddress: '192.168.1.105 (Pune)',
+      device: 'Web Portal / Desktop',
+      outcome: 'SUCCESS',
+      details
+    };
+    MOCK_AUDIT_LOGS.unshift(entry);
   };
 
-  const handleReset = () => {
+  const handleSaveSettings = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const nextVersion = settings.configVersion + 1;
+    const updated = { ...settings, configVersion: nextVersion };
+    setSettings(updated);
+    setSavedSnapshot(updated);
     setHasUnsavedChanges(false);
-    showToast('Changes discarded.', 'info');
+
+    appendAuditEntry(
+      'UPDATE_PROFILE_SETTINGS',
+      `Candidate updated portal & Karyakarta mobile app configuration (config_version v${nextVersion}).`
+    );
+    showToast(
+      `Settings saved (config_version v${nextVersion}) and synced to Karyakarta Mobile App.`,
+      'success'
+    );
   };
+
+  const handleResetChanges = () => {
+    setSettings(savedSnapshot);
+    setHasUnsavedChanges(false);
+    showToast('Unsaved settings changes discarded.', 'info');
+  };
+
+  const handleSymbolUpload = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        handleFieldChange('votingSymbolImageUrl', reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleNotificationToggle = (
+    rowId: string,
+    channel: 'webPortal' | 'mobileWhatsApp',
+    value: boolean
+  ) => {
+    const updated = settings.notificationMatrix.map((row) =>
+      row.id === rowId ? { ...row, [channel]: value } : row
+    );
+    handleFieldChange('notificationMatrix', updated);
+  };
+
+  const handleEnableDisableAllNotifications = (enable: boolean) => {
+    const updated = settings.notificationMatrix.map((row) => ({
+      ...row,
+      webPortal: enable,
+      mobileWhatsApp: enable
+    }));
+    handleFieldChange('notificationMatrix', updated);
+    showToast(
+      enable
+        ? 'All section-wise Web Portal & Mobile/WhatsApp alerts enabled.'
+        : 'All optional section-wise alerts disabled (Compulsory system alerts remain ON).',
+      'info'
+    );
+  };
+
+  const q = searchQuery.trim().toLowerCase();
+  const isElectionLocked = settings.subscriptionStatus === 'ACTIVE';
 
   return (
-    <div className="space-y-6 pb-12 animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              System Configuration
-            </span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-              Admin Governance
-            </span>
+    <form onSubmit={handleSaveSettings} className="max-w-5xl mx-auto space-y-5 pb-24 animate-fade-in">
+      {/* ================================================================= */}
+      {/* TOP HEADER + INSTANT SEARCH + SAVE/RESET BAR                      */}
+      {/* ================================================================= */}
+      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                Candidate Governance
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                Single Source of Truth
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                v{settings.configVersion}
+              </span>
+            </div>
+            <h1 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white mt-1">
+              Candidate Profile Settings &amp; Karyakarta App Controls
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Configure Candidate identity, constituency jurisdiction, notifications, voter slip layout, and white-label Karyakarta APK settings.
+            </p>
           </div>
-          <h1 className="text-xl md:text-2xl font-extrabold text-slate-900 mt-1">
-            Profile & Party Settings
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Manage election credentials, voter-slip thermal layouts, regional languages, and karyakarta app policies.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hasUnsavedChanges && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                Unsaved Changes
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleResetChanges}
+              disabled={!hasUnsavedChanges}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-40 inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset</span>
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm inline-flex items-center gap-1.5"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Settings</span>
+            </button>
+          </div>
         </div>
 
-        {hasUnsavedChanges && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleReset}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors"
-            >
-              Discard Changes
-            </button>
-            <button
-              onClick={handleSave}
-              className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl text-xs transition-colors shadow-xs flex items-center gap-1.5"
-            >
-              <Save className="w-4 h-4" />
-              <span>Save Configuration</span>
-            </button>
+        {/* 4-Tab Navigation + Instant Search Settings Filter */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'general' as const, label: 'General & Constituency', icon: User },
+              { id: 'notifications' as const, label: 'Notifications', icon: Bell },
+              { id: 'slip_campaigns' as const, label: 'Voter Slip & Campaigns', icon: Printer },
+              { id: 'karyakarta_app' as const, label: 'Karyakarta Mobile App', icon: Smartphone }
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
-        )}
+
+          <div className="relative w-full lg:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search Settings..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        {/* Settings Navigation Tabs */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-2 shadow-xs space-y-1 h-fit">
-          {[
-            { id: 'profile', label: 'My Profile', icon: User },
-            { id: 'party', label: 'Organization & Party', icon: Building },
-            { id: 'candidate', label: 'Candidate Details', icon: Vote },
-            { id: 'constituency', label: 'Constituency & Geometry', icon: MapPin },
-            { id: 'branding', label: 'Branding & Theme', icon: Palette },
-            { id: 'language', label: 'Language (भाषा)', icon: Globe },
-            { id: 'notifications', label: 'Alerts & Notifications', icon: Bell },
-            { id: 'campaign', label: 'Campaign Defaults', icon: Megaphone },
-            { id: 'ai', label: 'AI Intelligence Preferences', icon: Sparkles },
-            { id: 'voterSlip', label: 'Voter-Slip Layout Designer', icon: Printer },
-            { id: 'karyakartaApp', label: 'Karyakarta App Settings', icon: Smartphone }
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveSection(item.id as any)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-                  activeSection === item.id
-                    ? 'bg-brand-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* ================================================================= */}
+      {/* TAB 1: GENERAL & CONSTITUENCY                                     */}
+      {/* ================================================================= */}
+      {activeTab === 'general' && (
+        <div className="space-y-6">
+          {/* Card 1: #candidate-party-profile */}
+          {(!q ||
+            'candidate party symbol whatsapp helpline email address facebook instagram bilingual'.includes(q)) && (
+            <div
+              id="candidate-party-profile"
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-5 text-xs"
+            >
+              <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-black text-slate-900 dark:text-white">
+                    Candidate &amp; Party Identity
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Bilingual branding rendered automatically on voter slips, campaigns, and the Karyakarta Mobile App.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleFieldChange('showPersonFields', !settings.showPersonFields)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                >
+                  <span>Show Person Fields</span>
+                  {settings.showPersonFields ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
 
-        {/* Settings Content Area */}
-        <div className="md:col-span-3 bg-white rounded-3xl border border-slate-200 p-6 shadow-xs">
-          <form onSubmit={handleSave} className="space-y-6 text-xs">
-            {/* 1. My Profile */}
-            {activeSection === 'profile' && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                  Administrator Profile & Credentials
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Administrator Full Name</label>
-                    <input
-                      type="text"
-                      value={profileData.adminName}
-                      onChange={(e) => handleFieldChange('adminName', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Registered Email Address</label>
-                    <input
-                      type="email"
-                      value={profileData.adminEmail}
-                      onChange={(e) => handleFieldChange('adminEmail', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Mobile Contact (SMS / WhatsApp)</label>
-                    <input
-                      type="tel"
-                      value={profileData.adminPhone}
-                      onChange={(e) => handleFieldChange('adminPhone', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Assigned Security Role</label>
-                    <input
-                      type="text"
-                      disabled
-                      value={profileData.role}
-                      className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-xl text-slate-500 font-semibold"
-                    />
-                  </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Candidate Name (English) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settings.candidateNameEn}
+                    onChange={(e) => handleFieldChange('candidateNameEn', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    नाव (मराठी / Local Language) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settings.candidateNameLocal}
+                    onChange={(e) => handleFieldChange('candidateNameLocal', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
+                  />
                 </div>
               </div>
-            )}
 
-            {/* 2. Organization and Party */}
-            {activeSection === 'party' && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                  Political Party & Organization Attributes
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Expandable Optional Person Fields */}
+              {settings.showPersonFields && (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Party / Organization Name</label>
-                    <input
-                      type="text"
-                      value={profileData.partyName}
-                      onChange={(e) => handleFieldChange('partyName', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Abbreviation / Short Code</label>
-                    <input
-                      type="text"
-                      value={profileData.partyShortCode}
-                      onChange={(e) => handleFieldChange('partyShortCode', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">ECI Allotted Election Symbol</label>
-                    <input
-                      type="text"
-                      value={profileData.electionSymbol}
-                      onChange={(e) => handleFieldChange('electionSymbol', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Central Party Office Headquarters</label>
-                    <input
-                      type="text"
-                      value={profileData.headquarters}
-                      onChange={(e) => handleFieldChange('headquarters', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 3. Candidate Information */}
-            {activeSection === 'candidate' && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                  Official Candidate Nomination Record
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Candidate Legal Name</label>
-                    <input
-                      type="text"
-                      value={profileData.candidateFormalName}
-                      onChange={(e) => handleFieldChange('candidateFormalName', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Educational Qualification</label>
-                    <input
-                      type="text"
-                      value={profileData.qualification}
-                      onChange={(e) => handleFieldChange('qualification', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Criminal Cases Declaration (Form 26)</label>
-                    <input
-                      type="text"
-                      value={profileData.criminalCasesDeclared}
-                      onChange={(e) => handleFieldChange('criminalCasesDeclared', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 4. Constituency Settings */}
-            {activeSection === 'constituency' && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                  Constituency Boundaries & Geography
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Parliamentary Constituency</label>
-                    <input
-                      type="text"
-                      value={profileData.constituency}
-                      onChange={(e) => handleFieldChange('constituency', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">State / UT</label>
-                    <input
-                      type="text"
-                      value={profileData.state}
-                      onChange={(e) => handleFieldChange('state', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Total Polling Booths</label>
-                    <input
-                      type="number"
-                      value={profileData.boothCount}
-                      onChange={(e) => handleFieldChange('boothCount', parseInt(e.target.value))}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 5. Language */}
-            {activeSection === 'language' && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                  Portal Interface & Messaging Language
-                </h3>
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { code: 'English', label: 'English (Default)', note: 'Candidate Admin & War Room' },
-                    { code: 'Marathi', label: 'मराठी (Marathi)', note: 'Karyakarta field app & voter slips' },
-                    { code: 'Hindi', label: 'हिन्दी (Hindi)', note: 'Outbound campaign messaging' }
-                  ].map((lang) => (
-                    <div
-                      key={lang.code}
-                      onClick={() => handleFieldChange('selectedLanguage', lang.code)}
-                      className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                        profileData.selectedLanguage === lang.code
-                          ? 'border-brand-600 bg-brand-50/50 shadow-xs'
-                          : 'border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className="font-bold text-slate-900 block text-sm">{lang.label}</span>
-                      <p className="text-slate-500 text-[11px] mt-1">{lang.note}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* 6. Voter-Slip Layout Designer with Live Preview */}
-            {activeSection === 'voterSlip' && (
-              <div className="space-y-4">
-                <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Voter Information Slip Layout Customizer
-                  </h3>
-                  <span className="text-brand-700 font-semibold">Live 58mm / A6 Preview</span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Slip Main Header Line</label>
-                      <input
-                        type="text"
-                        value={profileData.slipHeaderLine1}
-                        onChange={(e) => handleFieldChange('slipHeaderLine1', e.target.value)}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Candidate Banner Attribution</label>
-                      <input
-                        type="text"
-                        value={profileData.slipCandidateName}
-                        onChange={(e) => handleFieldChange('slipCandidateName', e.target.value)}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500"
-                      />
-                    </div>
-                    <label className="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={profileData.slipShowQrCode}
-                        onChange={(e) => handleFieldChange('slipShowQrCode', e.target.checked)}
-                        className="rounded text-brand-600"
-                      />
-                      <span>Print Google Maps Polling Station QR Code on Slip</span>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Additional Co-Candidate / Ward Coordinator Name
                     </label>
+                    <input
+                      type="text"
+                      value={settings.coCandidateName}
+                      onChange={(e) => handleFieldChange('coCandidateName', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                    />
                   </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Co-Candidate Photo URL / Upload
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="https://example.com/co-candidate.jpg"
+                      value={settings.coCandidatePhotoUrl}
+                      onChange={(e) => handleFieldChange('coCandidatePhotoUrl', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                    />
+                  </div>
+                </div>
+              )}
 
-                  {/* Visual Slip Preview Box */}
-                  <div className="border-2 border-dashed border-slate-300 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
-                    <div className="text-center border-b border-slate-200 pb-2">
-                      <span className="text-[10px] font-bold uppercase text-brand-700 block">
-                        {profileData.slipHeaderLine1}
-                      </span>
-                      <span className="text-xs font-extrabold text-slate-900">
-                        Candidate: {profileData.slipCandidateName} ({profileData.partyShortCode})
-                      </span>
-                    </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Party Name (English) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settings.partyNameEn}
+                    onChange={(e) => handleFieldChange('partyNameEn', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
+                  />
+                </div>
 
-                    <div className="py-3 text-[11px] space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Voter:</span>
-                        <span className="font-bold text-slate-900">Sunita Ramesh Deshmukh</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Booth:</span>
-                        <span className="font-bold text-brand-700">Booth #101 • Sr #42</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">EPIC ID:</span>
-                        <span className="font-mono font-bold">MH34089211</span>
-                      </div>
-                    </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    पार्टी नाव (मराठी / Local Language) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settings.partyNameLocal}
+                    onChange={(e) => handleFieldChange('partyNameLocal', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
+                  />
+                </div>
+              </div>
 
-                    {profileData.slipShowQrCode && (
-                      <div className="flex items-center justify-center gap-2 border-t border-slate-200 pt-2 text-[10px] text-slate-500">
-                        <QrCode className="w-5 h-5 text-slate-700" />
-                        <span>Scan for Polling Station Navigation</span>
-                      </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Voting Symbol (English) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settings.votingSymbolEn}
+                    onChange={(e) => handleFieldChange('votingSymbolEn', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    निवडणूक चिन्ह (मराठी / Local) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settings.votingSymbolLocal}
+                    onChange={(e) => handleFieldChange('votingSymbolLocal', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">
+                    {settings.votingSymbolImageUrl ? (
+                      <img
+                        src={settings.votingSymbolImageUrl}
+                        alt="Voting Symbol"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[10px] font-bold text-slate-400">SVG/PNG</span>
                     )}
                   </div>
+                  <label className="cursor-pointer flex-1 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-bold text-blue-600 text-center inline-flex items-center justify-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Symbol (JPG/PNG/SVG)</span>
+                    <input
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.svg"
+                      className="hidden"
+                      onChange={(e) => handleSymbolUpload(e.target.files?.[0])}
+                    />
+                  </label>
                 </div>
               </div>
-            )}
 
-            {/* 7. Karyakarta App Settings */}
-            {activeSection === 'karyakartaApp' && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                  Mobile Field App Policies & Synchronization
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">GPS Telemetry Heartbeat</label>
-                    <select
-                      value={profileData.karyakartaGpsInterval}
-                      onChange={(e) => handleFieldChange('karyakartaGpsInterval', e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium"
-                    >
-                      <option value="30 seconds">Every 30 seconds</option>
-                      <option value="60 seconds">Every 60 seconds</option>
-                      <option value="5 minutes">Every 5 minutes (Battery Saver)</option>
-                    </select>
+              {/* Contact, Support & Social Links */}
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700 dark:text-slate-300">
+                      Primary Login &amp; WhatsApp Number (10-digit)
+                    </label>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      OTP Verified ✓
+                    </span>
                   </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Survey Doorstep Photo Verification</label>
-                    <select
-                      value={profileData.requirePhotoAtVoterHouse ? 'Mandatory' : 'Optional'}
-                      onChange={(e) => handleFieldChange('requirePhotoAtVoterHouse', e.target.value === 'Mandatory')}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium"
-                    >
-                      <option value="Mandatory">Mandatory Doorstep Photo</option>
-                      <option value="Optional">Optional (Faster survey speed)</option>
-                    </select>
-                  </div>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    value={settings.primaryWhatsAppNumber}
+                    onChange={(e) => handleFieldChange('primaryWhatsAppNumber', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Support / Helpline Number (10-digit)
+                  </label>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    value={settings.supportHelplineNumber}
+                    onChange={(e) => handleFieldChange('supportHelplineNumber', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Official Email Address
+                  </label>
+                  <input
+                    type="email"
+                    value={settings.officialEmail}
+                    onChange={(e) => handleFieldChange('officialEmail', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Campaign Head Office Address
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.headOfficeAddress}
+                    onChange={(e) => handleFieldChange('headOfficeAddress', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Facebook Link
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://facebook.com/..."
+                    value={settings.facebookLink}
+                    onChange={(e) => handleFieldChange('facebookLink', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Instagram Link
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://instagram.com/..."
+                    value={settings.instagramLink}
+                    onChange={(e) => handleFieldChange('instagramLink', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono"
+                  />
                 </div>
               </div>
-            )}
-
-            {/* Other Sections Placeholder Fallback */}
-            {['branding', 'notifications', 'campaign', 'ai'].includes(activeSection) && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 uppercase">
-                  {activeSection} Configuration
-                </h3>
-                <p className="text-slate-600">
-                  Settings for {activeSection} are active and synchronized with candidate portal preferences.
-                </p>
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
-                  <span className="font-semibold text-slate-700">Status: All parameters validated</span>
-                  <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-brand-100 text-brand-800">
-                    Active
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Form Save Footer */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={handleReset}
-                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold"
-              >
-                Reset Defaults
-              </button>
-              <button
-                type="submit"
-                className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-              >
-                <Save className="w-4 h-4" />
-                <span>Save All Settings</span>
-              </button>
             </div>
-          </form>
+          )}
+
+          {/* Card 2: #constituency-election-scope */}
+          {(!q || 'constituency election scope assign polling day timings subscription'.includes(q)) && (
+            <div
+              id="constituency-election-scope"
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4 text-xs"
+            >
+              <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                    <span>Election &amp; Constituency Scope</span>
+                    {isElectionLocked ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3" />
+                        <span>Verified by Super Admin</span>
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        Subscription Pending (Editable)
+                      </span>
+                    )}
+                  </h2>
+                </div>
+
+                {/* Subscription State Preview Toggle */}
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-400">Subscription State:</span>
+                  <select
+                    value={settings.subscriptionStatus}
+                    onChange={(e) =>
+                      handleFieldChange('subscriptionStatus', e.target.value as 'ACTIVE' | 'PENDING')
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-[11px]"
+                  >
+                    <option value="ACTIVE">Active (Locked)</option>
+                    <option value="PENDING">Pending (Editable)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Assign Election: Election Type * -> Sub-Part -> Name/Area */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Election Type *
+                  </label>
+                  <input
+                    type="text"
+                    disabled={isElectionLocked}
+                    value={settings.electionType}
+                    onChange={(e) => handleFieldChange('electionType', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-70"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Sub-Part
+                  </label>
+                  <input
+                    type="text"
+                    disabled={isElectionLocked}
+                    value={settings.electionSubPart}
+                    onChange={(e) => handleFieldChange('electionSubPart', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-70"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Name / Area (Constituency Geography)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={isElectionLocked}
+                    value={settings.constituencyArea}
+                    onChange={(e) => handleFieldChange('constituencyArea', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-70"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Election Name (English) *
+                  </label>
+                  <input
+                    type="text"
+                    disabled={isElectionLocked}
+                    value={settings.electionNameEn}
+                    onChange={(e) => handleFieldChange('electionNameEn', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-70"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    निवडणुकीचे नाव (मराठी / Local Language) *
+                  </label>
+                  <input
+                    type="text"
+                    disabled={isElectionLocked}
+                    value={settings.electionNameLocal}
+                    onChange={(e) => handleFieldChange('electionNameLocal', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-70"
+                  />
+                </div>
+              </div>
+
+              {/* Polling Day Timings */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-md pt-1">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Polling Day Start Time
+                  </label>
+                  <input
+                    type="time"
+                    value={settings.pollingStartTime}
+                    onChange={(e) => handleFieldChange('pollingStartTime', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Polling Day End Time
+                  </label>
+                  <input
+                    type="time"
+                    value={settings.pollingEndTime}
+                    onChange={(e) => handleFieldChange('pollingEndTime', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Card 3: #language-account-security */}
+          {(!q || 'language print ai copilot password 2fa two factor security'.includes(q)) && (
+            <div
+              id="language-account-security"
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4 text-xs"
+            >
+              <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+                <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-blue-600" />
+                  <span>Language &amp; Account Security</span>
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Portal &amp; Default App Language
+                  </label>
+                  <select
+                    value={settings.portalDefaultLanguage}
+                    onChange={(e) =>
+                      handleFieldChange(
+                        'portalDefaultLanguage',
+                        e.target.value as ProfileSettingsState['portalDefaultLanguage']
+                      )
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
+                  >
+                    <option value="English">English</option>
+                    <option value="मराठी (Marathi)">मराठी (Marathi)</option>
+                    <option value="हिन्दी (Hindi)">हिन्दी (Hindi)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Voter Slip Print Language
+                  </label>
+                  <select
+                    value={settings.voterSlipPrintLanguage}
+                    onChange={(e) =>
+                      handleFieldChange(
+                        'voterSlipPrintLanguage',
+                        e.target.value as ProfileSettingsState['voterSlipPrintLanguage']
+                      )
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
+                  >
+                    <option value="Bilingual (English + Local)">Bilingual (English + Local)</option>
+                    <option value="Local Language Only">Local Language Only</option>
+                    <option value="English Only">English Only</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">AI Copilot (AI Mode)</div>
+                    <div className="text-[10px] text-slate-500">Master toggle for Candidate Portal</div>
+                  </div>
+                  <ToggleSwitch
+                    checked={settings.aiCopilotEnabled}
+                    onChange={(v) => handleFieldChange('aiCopilotEnabled', v)}
+                  />
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">Two-Factor Auth (2FA)</div>
+                    <div className="text-[10px] text-slate-500">OTP required on new logins</div>
+                  </div>
+                  <ToggleSwitch
+                    checked={settings.twoFactorEnabled}
+                    onChange={(v) => handleFieldChange('twoFactorEnabled', v)}
+                  />
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">Account Password</div>
+                    <div className="text-[10px] text-slate-500">Update login credentials</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsPasswordModalOpen(true)}
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold text-blue-600 hover:bg-slate-100 inline-flex items-center gap-1"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Change Password</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 2: NOTIFICATIONS                                              */}
+      {/* ================================================================= */}
+      {activeTab === 'notifications' && (
+        <div className="space-y-6">
+          {/* Compulsory System Alerts (Locked ON) */}
+          <div
+            id="compulsory-system-notifications"
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3 text-xs"
+          >
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h2 className="text-base font-black text-slate-900 dark:text-white">
+                Compulsory System Alerts (Locked ON)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Critical operational and security alerts are permanently active and cannot be disabled.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {[
+                'Subscription Status, Renewal & Expiry Alerts',
+                'Quota Approval & Low Channel Credit Alerts',
+                'Security Login & Critical System Maintenance Alerts'
+              ].map((alertTitle) => (
+                <div
+                  key={alertTitle}
+                  className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
+                >
+                  <div className="space-y-1">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1">
+                      <Lock className="w-2.5 h-2.5" />
+                      <span>Required</span>
+                    </span>
+                    <div className="font-bold text-slate-900 dark:text-white">{alertTitle}</div>
+                  </div>
+                  <ToggleSwitch checked={true} disabled onChange={() => {}} />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 8-Row Section-Wise Notification Matrix */}
+          <div
+            id="module-notification-matrix"
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4 text-xs"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="text-base font-black text-slate-900 dark:text-white">
+                  Section-Wise Notification Controls (Aligned with Audit Trails)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure independent Web Portal and Mobile / WhatsApp alerts for each portal module.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleEnableDisableAllNotifications(true)}
+                  className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 font-bold hover:bg-blue-100"
+                >
+                  Enable All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleEnableDisableAllNotifications(false)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-bold hover:bg-slate-200"
+                >
+                  Disable All
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 px-3">Portal Section</th>
+                    <th className="py-2.5 px-3 text-center w-36">Web Portal</th>
+                    <th className="py-2.5 px-3 text-center w-40">Mobile / WhatsApp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {settings.notificationMatrix
+                    .filter(
+                      (row) =>
+                        !q ||
+                        row.label.toLowerCase().includes(q) ||
+                        row.description.toLowerCase().includes(q)
+                    )
+                    .map((row) => (
+                      <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                        <td className="py-3 px-3">
+                          <div className="font-bold text-slate-900 dark:text-white">{row.label}</div>
+                          <div className="text-[11px] text-slate-500">{row.description}</div>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <div className="inline-flex justify-center">
+                            <ToggleSwitch
+                              checked={row.webPortal}
+                              onChange={(v) => handleNotificationToggle(row.id, 'webPortal', v)}
+                            />
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <div className="inline-flex justify-center">
+                            <ToggleSwitch
+                              checked={row.mobileWhatsApp}
+                              onChange={(v) => handleNotificationToggle(row.id, 'mobileWhatsApp', v)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 3: VOTER SLIP & CAMPAIGNS                                     */}
+      {/* ================================================================= */}
+      {activeTab === 'slip_campaigns' && (
+        <VoterSlipCampaignsTab
+          settings={settings}
+          onChange={handleFieldChange}
+          searchQuery={searchQuery}
+        />
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 4: KARYAKARTA MOBILE APP                                      */}
+      {/* ================================================================= */}
+      {activeTab === 'karyakarta_app' && (
+        <KaryakartaMobileAppTab
+          settings={settings}
+          onChange={handleFieldChange}
+          onTriggerApkBuild={() => {
+            appendAuditEntry(
+              'TRIGGER_KARYAKARTA_APK_BUILD',
+              `Candidate triggered white-label Karyakarta APK build (${settings.appNameEn}, Theme: ${settings.appThemeColor}, Root: ${settings.electionProjectRoot}).`
+            );
+            showToast(
+              `Karyakarta APK compiled successfully and logged to Audit Trails.`,
+              'success'
+            );
+          }}
+          searchQuery={searchQuery}
+        />
+      )}
+
+      {/* ================================================================= */}
+      {/* STICKY BOTTOM SAVE BAR                                            */}
+      {/* ================================================================= */}
+      <div className="sticky bottom-3 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs">
+          {hasUnsavedChanges ? (
+            <span className="font-bold text-amber-600">
+              You have unsaved configuration changes — save to push config_version v{settings.configVersion + 1} to Karyakarta apps.
+            </span>
+          ) : (
+            <span className="text-slate-500 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <span>All settings synced (config_version v{settings.configVersion})</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleResetChanges}
+            disabled={!hasUnsavedChanges}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-40"
+          >
+            Reset
+          </button>
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm inline-flex items-center gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save Settings</span>
+          </button>
         </div>
       </div>
-    </div>
+
+      {/* ================================================================= */}
+      {/* INLINE CHANGE PASSWORD MODAL                                      */}
+      {/* ================================================================= */}
+      {isPasswordModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-blue-600" />
+                <span>Change Candidate Password</span>
+              </h3>
+              <button type="button" onClick={() => setIsPasswordModalOpen(false)}>
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="font-bold block mb-1">Current Password</label>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">New Password</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Confirm New Password</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsPasswordModalOpen(false)}
+                className="px-4 py-2 rounded-xl font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newPassword || newPassword !== confirmPassword) {
+                    showToast('New password and confirmation do not match.', 'error');
+                    return;
+                  }
+                  setCurrentPassword('');
+                  setNewPassword('');
+                  setConfirmPassword('');
+                  setIsPasswordModalOpen(false);
+                  appendAuditEntry('UPDATE_PROFILE_SETTINGS', 'Candidate updated account password.');
+                  showToast('Candidate password updated successfully.', 'success');
+                }}
+                className="px-4 py-2 rounded-xl font-bold text-white bg-blue-600 hover:bg-blue-700"
+              >
+                Update Password
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </form>
   );
 };
